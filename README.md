@@ -1,12 +1,28 @@
 # proposal-ops-judges
 
-Multi-judge evaluation pipeline for government proposals. Pairs deterministic Python judges with LLM judges and paired auditors that re-inspect each finding for false positives, then merges everything into an `AUDIT.md` and a composite scorecard.
+**Production LLM evaluation harness — scalable-oversight pattern.**
 
-Extracted from a larger `proposal-ops` system used to draft Cyfi Security RFP responses. This repo is the **scoring layer only** — the renderer, knowledge base, and Claude Code skill that orchestrate end-to-end drafting live in the closed-source parent system.
+21 evaluators run in parallel against a generated document: 11 deterministic Python judges, 5 LLM-as-judge graders (Claude), and 5 paired LLM auditors that re-inspect each deterministic finding to dismiss false positives, confirm true issues, and escalate ambiguous calls. An orchestrator merges the outputs into a severity-banded `AUDIT.md`; a weighted composite scorecard produces the final verdict.
+
+Extracted from a larger `proposal-ops` system used to evaluate government RFP responses. This repo is the **evaluation layer only** — the renderer, knowledge base, and Claude Code skill that orchestrate end-to-end drafting live in the closed-source parent system.
+
+A live walkthrough of one canonical run (frozen snapshot, all proprietary identifiers redacted) is at <https://johndegraft.app/projects/proposal-intelligence>.
 
 ---
 
-## What's here
+## Why this design
+
+LLM-as-judge is brittle when a single grader is the final word: it inherits the grader model's blind spots, miscalibrates on long-tail cases, and offers no obvious appeal path. The pattern here mitigates that in three ways:
+
+1. **Deterministic judges first.** Eleven Python judges score everything that can be measured without an LLM — counts, math, regex hits, structural checks, PII detection. Cheap, fast, reproducible, and not subject to model drift.
+2. **LLM judges second.** Five Claude-backed graders score the qualitative dimensions (technical narrative, executive summary, pricing rationale, past performance, inclusion plan) against a fixed rubric. Each grader sees a constrained subset of context and emits a structured `JudgeResult`.
+3. **Paired LLM auditors third.** Five auditors do a second pass over the deterministic findings. Their job isn't to re-score — it's to **dismiss false positives, confirm true issues, and escalate ambiguous calls**. This is the scalable-oversight piece: the deterministic judge can run anywhere, but the auditor catches its blind spots.
+
+The composite scorecard is a weighted sum across all 21 evaluators with explicit threshold bands (`Submit as-is` · `Strong; tighten` · `Re-work`) so the verdict is auditable rather than vibes-based.
+
+---
+
+## Repo layout
 
 ```
 services/
@@ -16,30 +32,32 @@ services/
     auto_fix.py                   non-invasive remediation
     auto_pipeline.py              full triage → audit pipeline
     run_all.py                    deterministic-only run
-    section_length.py             per-section sentence/word/heading checks
+    # deterministic judges (11)
+    pii_leak.py                   PII detection in DOCX + YAML
+    unresolved_tokens.py          [[TODO_*]] sentinel hunter
+    section_length.py             per-section sentence / word / heading checks
     named_personnel.py            key-personnel presence + RFP role mapping
     pricing_math.py               GSA midpoint + per-row arithmetic
     formatting_alignment.py       paragraph alignment / indent / spacing
     styling.py                    page geometry, fonts, brand color, headings
     compliance_coverage.py        scope keyword + must-cover coverage
     past_perf_coverage.py         past-perf YAML provenance + fabrication
-    pii_leak.py                   PII detection in DOCX + YAML
-    unresolved_tokens.py          [[TODO_*]] sentinel hunter
     prose_style.py                emoji / em-dash / boilerplate flags
     onedrive_topology_drift.py    KB folder-structure drift detector
-    auditors/                     paired-auditor harness (LLM-driven)
+    # paired-auditor harness
+    auditors/                     LLM-driven re-inspection of deterministic findings
   redact_pii.py                   PII stripper used by ingestion + judges
 
 config/client_profiles/
   example_client.yml              schema reference; replace before use
 
 examples/state_local_gov_it_services/
-  rfp_summary.json                fictional RFP metadata (sanitized)
+  rfp_summary.json                example RFP metadata (sanitized)
   compliance_matrix.json          parsed criteria + requirements
   audit_plan.json                 auditor schedule + parallel waves
   scorecard.json                  per-judge dim_scores + weighted totals
-  audit.md                        merged orchestrator output (12 findings)
-  composite_scorecard.{json,md}   final bid-readiness verdict
+  audit.md                        merged orchestrator output
+  composite_scorecard.{json,md}   final verdict
   findings/                       per-auditor XML (real format)
   technical_preview.json          section sentence counts
   pricing_preview.json            pricing judge headline only
@@ -49,7 +67,7 @@ tests/                            pytest unit tests for the deterministic judges
 
 ---
 
-## Quick look at the output
+## Concrete output
 
 ```
 $ cat examples/state_local_gov_it_services/composite_scorecard.md
@@ -70,29 +88,33 @@ Post-audit composite: **3.70 / 5**  (Strong; tighten)
 | `named_personnel`      | 0.00 | —    | 0.00 | not_implemented |
 ```
 
-A live walkthrough of the same run (with the stage-by-stage stepper) is at <https://johndegraft.app/projects/proposal-intelligence>.
+The `Δ` column is the auditor's contribution: `section_length` lost 0.20 after the auditor confirmed two important findings the Python judge had marked as low-tier; `formatting_alignment` gained 0.05 after the auditor dismissed a false-positive (theme-inherited spacing flagged as missing).
 
 ---
 
-## Design
+## JudgeResult contract
 
-Every deterministic judge exports `score(rfp_id: str) -> JudgeResult`. `JudgeResult` is a flat dataclass — `judge_id`, `dim_scores` (per-dimension 0–5), `weighted_total`, `verdict`, `findings`, `notes`. The orchestrator and the audit planner both consume the same shape, so adding a judge is one new file + one registry entry.
+Every deterministic judge exports `score(rfp_id: str) -> JudgeResult`. The orchestrator and the audit planner both consume the same shape — adding a judge is one new file plus one registry entry.
 
-Three judge families:
+```python
+@dataclass
+class JudgeResult:
+    judge_id: str
+    dim_scores: dict[str, float]    # per-dimension 0–5
+    weighted_total: float
+    verdict: str                    # band label
+    findings: list[Finding]
+    measured_at: str
+    notes: str
+```
 
-| Family | Where | Cost | Speed |
-|---|---|---|---|
-| Deterministic | Python only (PII, tokens, section length, pricing math, formatting, styling, coverage, past-perf provenance) | $0 | fast |
-| LLM | Claude via the Anthropic SDK (technical, executive summary, pricing narrative, past-perf relevance, WMBE narrative, compliance review) | per-call | medium |
-| Paired auditors | LLM, second-pass — re-read flagged findings and dismiss/confirm/escalate | per-call | medium |
-
-The audit planner (`audit_runner.py --plan`) reads the deterministic scorecard, prioritizes auditors against judges with low scores or many findings, and groups them into parallel waves. The orchestrator (`audit_runner.py --merge`) consumes auditor XML and emits a single `AUDIT.md` + the composite scorecard.
+`Finding` carries `{tier, issue, fix}`. Tiers are `critical` / `important` / `suggestion`. The orchestrator promotes anything `critical` or `important` into the AUDIT.md severity-banded callouts; suggestions are kept but not gated on.
 
 ---
 
 ## Run
 
-The judges are designed to operate on a `proposal-ops` data layout that this repo does **not** ship — it only ships the scoring code plus a sanitized example output. To actually run end-to-end you need:
+The judges operate on a `proposal-ops` data layout that this repo does **not** ship — it ships the evaluation code plus a sanitized example output. To actually run end-to-end you need:
 
 1. `data/past_performance/*.yml` — your case-study library
 2. `data/win_themes.yml`, `data/pricing_patterns/*.yml`, `data/boilerplate/*.txt`
@@ -110,7 +132,18 @@ python -m services.judges.audit_runner --plan <rfp_id>  # write audit_plan.json
 python -m services.judges.audit_runner --merge <rfp_id> # merge auditor XMLs
 ```
 
-If you only want the deterministic surface, the LLM judges and auditors are isolated under `services/judges/auditors/` and can be skipped.
+If you only want the deterministic surface, the LLM judges and auditors are isolated under `services/judges/auditors/` and can be skipped — the deterministic layer alone produces a usable composite for batch triage.
+
+---
+
+## Where it fits
+
+The pattern generalizes to any high-stakes LLM application where a single grader is too risky to trust:
+
+- **LLM evaluation harnesses** for any generated artifact (code, docs, marketing, regulated outputs)
+- **Scalable-oversight** experiments where a constrained verifier sits behind a more powerful generator
+- **Automated red-teaming** — repurpose the paired-auditor slot to score adversarial attempts
+- **Constitutional / rubric-graded** content workflows in regulated domains
 
 ---
 
