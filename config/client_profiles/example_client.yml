@@ -1,0 +1,50 @@
+# Example client profile — replace all values with your own before running judges.
+# The judges reference these fields (signatory, NAICS, branding) when scoring.
+
+id: example_client
+firm_name: "Example Firm, LLC"
+firm_display_name: "Example Firm"
+hq_location: "[City], [State]"
+entity_type: "limited liability company"
+founding_year: 2020
+
+contact:
+  primary_signatory: "[Authorized Signatory]"
+  signatory_title: "[Title]"
+  email: "procurement@example.com"
+  phone: "[redacted]"
+
+ein: "[[TODO_ein]]"
+sam_uei: "[[TODO_sam_uei]]"
+cage_code: "[[TODO_cage]]"
+duns: "[[TODO_duns]]"
+
+certifications: []
+
+delivery_model:
+  primary: "senior practitioner bench"
+  secondary: "full-time core team"
+
+naics:
+  - "541511"
+  - "541512"
+  - "541611"
+
+service_categories:
+  - application_development
+  - cloud_services
+  - cybersecurity_general
+  - data_analytics
+  - data_engineering
+  - it_consulting
+
+default_pricing_pattern: deliverable_based
+
+branding:
+  background_image: "assets/proposal_cover.png"
+  page_size: "7.5x10in_portrait"
+  body_pages_omit_background: true
+
+practice_areas: |
+  Replace with a free-text description of your firm's practice areas. The judges
+  use this for fuzzy keyword matching against RFP scope requirements.
