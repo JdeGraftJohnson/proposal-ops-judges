@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "proposal-ops-judges"
+version = "0.4.0"
+description = "Production LLM evaluation harness with scalable-oversight paired-auditor pattern."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "John de Graft-Johnson" }]
+dependencies = [
+    "PyYAML>=6.0",
+    "python-docx>=1.1.0",
+    "anthropic>=0.40.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "ruff>=0.5"]
+guardrails = [
+    "presidio-analyzer>=2.2",
+    "presidio-anonymizer>=2.2",
+    "transformers>=4.40",
+    "torch>=2.2",
+    "detoxify>=0.5",
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.27",
+    "opentelemetry-api>=1.24",
+    "opentelemetry-sdk>=1.24",
+]
+orchestrator = [
+    "langgraph>=0.2",
+    "langchain-core>=0.3",
+    "langchain-anthropic>=0.2",
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.27",
+    "sse-starlette>=2.0",
+    "jsonschema>=4.21",
+]
+all = ["proposal-ops-judges[dev,guardrails,orchestrator]"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["services*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"

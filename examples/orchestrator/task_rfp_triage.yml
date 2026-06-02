@@ -1,0 +1,16 @@
+# Example task spec — orchestrator triages a new RFP using the existing judges as tools.
+# Full real-data example lands in Week 6 of the build plan.
+
+task: |
+  Triage RFP submission for rfp_id=state_local_gov_it_services:
+  1. Read the rendered DOCX summary.
+  2. Run the deterministic compliance_coverage judge.
+  3. Run the section_length judge.
+  4. Summarize: are we ready to submit?
+
+allowlist:
+  - builtins.file_read
+  - builtins.judge_run
+
+max_iterations: 5
+policy_path: examples/guardrails/example_policy.yml
