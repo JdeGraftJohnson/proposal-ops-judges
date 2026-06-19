@@ -1,0 +1,38 @@
+name: example-default
+version: 0.1.0
+fail_closed: true
+audit_log_path: examples/guardrails/audit.log
+
+ruleset:
+  name: default
+  version: 0.1.0
+  rules:
+    - rule_id: pii.email
+      layer: redactor
+      name: pii.email
+      action: redact
+      tier: important
+      enabled: true
+
+    - rule_id: pii.phone
+      layer: redactor
+      name: pii.phone
+      action: redact
+      tier: important
+      enabled: true
+
+    - rule_id: pii.ssn
+      layer: redactor
+      name: pii.ssn
+      action: block
+      tier: critical
+      enabled: true
+
+    - rule_id: injection.heuristic
+      layer: detector
+      name: detector.prompt_injection
+      action: block
+      tier: critical
+      enabled: true
+      options:
+        threshold: 0.85
