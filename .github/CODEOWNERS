@@ -1,0 +1,8 @@
+# All production judge code is owner-reviewed.
+services/judges/**       @JdeGraftJohnson
+services/redact_pii.py   @JdeGraftJohnson
+examples/**              @JdeGraftJohnson
+
+# New feature packages — owner-reviewed during build-out.
+services/guardrails/**   @JdeGraftJohnson
+services/orchestrator/** @JdeGraftJohnson

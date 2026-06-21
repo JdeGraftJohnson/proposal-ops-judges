@@ -1,0 +1,35 @@
+name: guardrails
+
+on:
+  push:
+    branches: [main, feat/guardrails-library]
+    paths:
+      - "services/guardrails/**"
+      - "tests/guardrails/**"
+      - "examples/guardrails/**"
+      - "pyproject.toml"
+      - ".github/workflows/guardrails.yml"
+  pull_request:
+    paths:
+      - "services/guardrails/**"
+      - "tests/guardrails/**"
+      - "examples/guardrails/**"
+      - "pyproject.toml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,guardrails]"
+      - name: Lint
+        run: ruff check services/guardrails tests/guardrails || true
+      - name: Test
+        run: pytest tests/guardrails -v
